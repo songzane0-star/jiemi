@@ -531,15 +531,32 @@ function sleepPrompt(){modal('<h2>让今天的辛劳，长成明天的希望。<
 function nextDay(){endSurvey();stride=null;work=null;pendingUse=null;releaseInputs();growthNight();if(s.life.coop&&!s.damage.coop&&s.life.cared===s.day)s.life.nest++;placing=false;s.day++;s.time=360;s.energy=locked('house')?50:100;weather=forecast(s.day);s.rain=weather.sky==='rain';if(s.canal&&wetWeather(weather))s.waterStock=3;if(wetWeather(weather))for(let p of Object.values(s.plots))p.water=true;s.area='farm';s.x=10;s.y=7;sizeScene();fish=null;$('modal').close();const disasterReport=applyDisaster(weather);bankingDawn();note(disasterReport||(calendarDay()===28?'今晚 17:30，带一份收获来池塘西侧参加晚集。':damp()?'米娅说：天黑后绕田西的枯木走一趟。':s.rain?'春雨落下，今天不用浇水了。':'新的一天！去看看田里的作物吧。'));ui();save()}
 function guide(){modal('<h2>欢迎来到苔光农场</h2><p class="muted">你继承了一间小屋和一片田地。用收获经营自己的慢生活。</p><p class="muted">① 按住左侧十字键移动，按靠外侧可跑步。站上田块后按右侧行动键耕作，点工具名换工具。键盘可用 WASD 和 E。<br>② 田地里：锄地 → 播种 → 浇水 → 睡觉。<br>③ 芜菁需浇水生长 2 天；成熟后切换采收工具。<br>④ 背包可切换种子，去东侧集市买种、卖货。<br>⑤ 持鱼竿站到池塘边，朝水面按 E 抛竿，咬钩后等浮标进入金色区间再按 E。<br>⑥ 斧头可伐树。完成春日目标可领取奖励。<br>⑦ 每天 22:00 自动休息，进度自动保存。</p>')}
 function reel(){if(!fish)return;if(fish.state==='wait'){note('还没咬钩，再耐心等一等。');return}let z=(performance.now()-fish.bite)/1200;if(z>=.32&&z<=.72){s.goods.fish++;s.fishCount++;recordFish();floating('+1 鱼',s.x,s.y)}else note('鱼儿溜走了。下次等浮标进入金色区间！');fish=null;ui();save()}
-function drawFish(){rect(280,80,400,79,'#20372eef');text(fish.state==='wait'?'等待咬钩……':'咬钩了！金色区域内按 E / 点水面',299,105);if(fish.state==='bite'){rect(300,121,360,12,'#556952');rect(415,121,144,12,'#d6bb6c');let z=(performance.now()-fish.bite)/1200;rect(300+Math.min(1,z)*360,117,4,20,'#fff3c6')}}
+function drawFish(){
+ const scale=C.getBoundingClientRect().width/C.width;
+ if(!scale)return;
+ const width=Math.min(400,scene.clientWidth/scale-28);
+ const x=(scene.clientWidth/2-C.offsetLeft)/scale-width/2;
+ const y=(Math.min(68,scene.clientHeight*.2)-C.offsetTop)/scale;
+ rect(x,y,width,71,'#20372eef');
+ text(fish.state==='wait'?'等待咬钩 · 方向键收竿':'指针进入金色区域时按行动',x+12,y+22,'#fff0b4',14);
+ if(fish.state==='bite'){
+  const bar=width-24,z=(performance.now()-fish.bite)/1200;
+  rect(x+12,y+39,bar,12,'#556952');
+  rect(x+12+bar*.32,y+39,bar*.4,12,'#d6bb6c');
+  rect(x+12+Math.min(1,z)*bar,y+35,4,20,'#fff3c6');
+ }
+}
 const directions={w:[0,-1],arrowup:[0,-1],s:[0,1],arrowdown:[0,1],a:[-1,0],arrowleft:[-1,0],d:[1,0],arrowright:[1,0]};
 function pressDirection(key,dir){
+ if(fish){
+  fish=null;
+  note('已收竿。');
+ }
  held.delete(key);held.set(key,dir);
  if(stride||work)bufferedDir=dir;
  else move(...dir);
 }
 function releaseInputs(){held.clear();bufferedDir=null;keys={}}
-window.addEventListener('blur',releaseInputs);
 document.addEventListener('keydown',e=>{
  if($('modal').open)return;
  const key=e.key.toLowerCase();
@@ -626,8 +643,13 @@ $('quickTool').onclick=()=>{
 document.addEventListener('click',e=>{const b=e.target.closest('[data-pick]');if(!b)return;s.tool=Number(b.dataset.pick);save();ui();$('modal').close()});
 const stick=$('stick');
 let finger=null,currentAxis='',stickSprint=false;
-function resetStick(){
- held.delete('stick');bufferedDir=null;finger=null;currentAxis='';stickSprint=false;delete stick.dataset.pressed;
+function resetStick(keepStep=false){
+ const previous=finger;
+ finger=null;currentAxis='';stickSprint=false;
+ held.delete('stick');
+ if(!keepStep)bufferedDir=null;
+ delete stick.dataset.pressed;
+ if(previous!==null&&stick.hasPointerCapture(previous))stick.releasePointerCapture(previous);
 }
 function steer(e){
  if(e.pointerId!==finger)return;
@@ -640,10 +662,30 @@ function steer(e){
  if(axis===currentAxis)return;
  currentAxis=axis;stick.dataset.pressed=axis;held.delete('stick');bufferedDir=null;if(dir)pressDirection('stick',dir);
 }
-stick.onpointerdown=e=>{if(finger!==null)return;e.preventDefault();finger=e.pointerId;stick.setPointerCapture(finger);steer(e)};
+stick.onpointerdown=e=>{
+ if(e.button!==0||$('modal').open)return;
+ if(finger!==null){
+  if(stick.hasPointerCapture(finger))return;
+  resetStick();
+ }
+ e.preventDefault();
+ stick.setPointerCapture(e.pointerId);
+ finger=e.pointerId;
+ steer(e);
+};
 stick.onpointermove=steer;
-stick.onlostpointercapture=e=>{if(e.pointerId===finger)resetStick()};
-window.addEventListener('blur',resetStick);
+function finishStick(e){if(e.pointerId===finger)resetStick(e.type==='pointerup')}
+stick.onlostpointercapture=finishStick;
+window.addEventListener('pointerup',finishStick,true);
+window.addEventListener('pointercancel',finishStick,true);
+function interruptInput(){
+ resetStick();
+ releaseInputs();
+ pendingUse=null;
+}
+window.addEventListener('blur',interruptInput);
+window.addEventListener('pagehide',interruptInput);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)interruptInput()});
 function frameCamera(){
  const w=scene.clientWidth,h=scene.clientHeight;
  const width=C.width,height=C.height;
